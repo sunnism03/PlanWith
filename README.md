@@ -129,3 +129,17 @@ npm install
 # 프로젝트 실행
 npm run dev
 ```
+
+
+## 백엔드 개발 및 프로젝트 고도화
+
+이 저장소는 Java 17 / Spring Boot 3.3.5 백엔드입니다. 위 설치방법은 별도 프런트엔드 저장소를 대상으로 합니다. 백엔드 실행 및 테스트는 아래 개발 안내를 참고하세요. 기존 프로젝트 소개와 팀원 정보는 보존합니다.
+
+- [AI 작업 지침](AGENTS.md)
+- [개발·배포 안내](docs/DEVELOPMENT.md)
+- [업무·데이터 규칙](docs/DOMAIN_RULES.md)
+- [사용자 안내](docs/USER_GUIDE.md)
+- [정량 검증 및 포트폴리오 증빙](docs/PERFORMANCE.md)
+- [챗봇 승인 멱등성 설계 및 과거 검증](docs/chatbot-approval-idempotency.md)
+
+프로젝트 고도화는 실제 문제의 해결과 동일 조건의 변경 전후 정량 검증을 원칙으로 합니다. 기존 승인 검증 수치는 당시 기록이며 현재 성능을 보장하지 않습니다.
