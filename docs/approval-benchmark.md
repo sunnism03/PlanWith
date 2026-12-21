@@ -33,3 +33,44 @@ PowerShell: `$env:APPROVAL_BENCHMARK='1'; .\gradlew.bat test --tests '*ApprovalB
 
 ## 현재 실행 기록
 현재 로컬 실행기에는 Java 21만 있으며 Docker, MySQL, Redis, Gradle 및 의존성 캐시가 없다. 실제 Java/MySQL/Redis 벤치마크는 이 환경에서 실행되지 않았다. 신규 개선율은 N/A. 별도 비배포 CI 워크플로 실행 가능 여부를 확인한다.
+
+## 2026-12-21 실행 결과 (측정 완료: 1차 TODO 서비스 계층)
+
+- [CI 1차](https://github.com/sunnism03/PlanWith/actions/runs/50732066239): compileJava/compileTestJava 성공. 단위/HTTP/UNIQUE 17개 통과, 통합 테스트 initializationError 1건 (Docker 29 min API 1.40 vs client 1.32). 벤치마크 미실행.
+- [CI 2차](https://github.com/sunnism03/PlanWith/actions/runs/50732278779), 실행 SHA `e39a2e5f1c71cccce496ba6892bd7671a2a0b4e6`: CI에서만 Docker API 1.44 적용. Java 17.0.21.1, Linux amd64, 4 CPU, MySQL 8.0.40, Redis 7.2-alpine, Hikari 20. 승인 회귀 37/37 통과(통합 20, orchestration 8, HTTP 8, UNIQUE 1, 0 fail/error/skip); context smoke 1개는 선택 실행 대상 아님. 신규 벤치마크 JUnit 1/1 통과(35.225s). 192개 측정 케이스, 6,276 논리 요청, 7,324 총 시도(warm-up 제외).
+- 원자료: [summary CSV](../benchmarks/approval/2026-12-21-summary.csv), [requests CSV](../benchmarks/approval/2026-12-21-requests.csv), [CI 전체 아티팩트](https://github.com/sunnism03/PlanWith/actions/runs/50732278779/artifacts/17408812174), [회귀 XML](https://github.com/sunnism03/PlanWith/actions/runs/50732278779/artifacts/17408567751).
+
+### 동일 토큰 동시 100 요청, 2개 TODO, 3회 반복
+행/완료는 3회 합계, 시간·처리량·Hibernate 카운터·InnoDB 락 대기값은 회차별 측정의 중앙값. 정상 기대 신규 행 6개.
+
+| 군 | 신규 행 | 중복 | 완료/300 | 최종 p95 ms | 성공 RPS | Hibernate tx | 락 대기 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 600 | 594 | 300 | 163.726 | 574.423 | 200 | 0 |
+| B | 6 | 0 | 3 | 19.576 | 43.679 | 2 | 0 |
+| C | 6 | 0 | 300 | 66.872 | 1082.386 | 22 | 213 |
+| D | 6 | 0 | 300 | 76.716 | 1089.722 | 1 | 0 |
+
+D vs A: duplicate 594→0 (100% 감소), 최종 p95 -53.14%, 성공 응답 RPS +89.71%. A의 성공은 중복 저장된 요청 포함. B의 낮은 p95는 297건 MISSING 실패 포함이므로 우수 성능으로 해석하면 안 됨. C와 D는 완료/재생 300/300, D는 DB 경쟁 비용(관측된 Hibernate transaction 22→1, 락 대기 중앙값 213→0ms)을 줄였지만 최종 p95는 C보다 14.72% 높았고 RPS는 0.68% 증가. 이 지표는 Hibernate 통계이지 승인 쓰기 진입 카운터가 아님.
+
+### 별개 토큰 동시 100 요청, 2개 TODO
+| 군 | 완료/300 | 최종 p95 ms | 성공 RPS | Hibernate prepared statement |
+| --- | ---: | ---: | ---: | ---: |
+| A | 300 | 168.554 | 571.341 | 400 |
+| B | 300 | 140.406 | 693.072 | 400 |
+| C | 300 | 193.517 | 264.598 | 1200 |
+| D | 300 | 158.720 | 302.118 | 1200 |
+
+모든 군 600 신규 행, 중복 0. D vs A: p95 -5.83%, 성공 RPS -47.12%, prepared statement 400→1200(3배). 정상 요청에서 처리량 비용이 있으므로 무조건 성능 향상이라 주장하지 않음.
+
+### 완료된 토큰 재요청 동시 100건
+| 군 | 신규 중복행 (3회 합) | 완료/300 | 최종 p95 ms | 성공 RPS |
+| --- | ---: | ---: | ---: | ---: |
+| A | 600 | 300 | 196.517 | 498.155 |
+| B | 0 | 0 | 1.585 | 0 |
+| C | 0 | 300 | 11.147 | 1458.011 |
+| D | 0 | 300 | 12.888 | 1674.022 |
+
+D vs A: 중복 600→0, p95 -93.44%, 성공 RPS +236.04%. B는 전부 MISSING, 대체 불가. 총 48 케이스/군: A 중복 1908, B/C/D 중복 0; C/D 1569/1569 완료, B 615/1569 완료. A의 성공 응답은 정합성 보장과 동의어가 아니다.
+
+### 결론 및 한계
+정합성/재시도 안정성 개선 확인. Hybrid는 DB-only 대비 락 경합 완화가 관측되나 더 빠른 p95를 보장하지 않는다. 정상 요청 처리량 감소 및 추가 DB statement 비용을 후속 최적화 후보로 남긴다. A는 c07efbd의 TODO 승인 경로를 현재 환경에서 재구성한 대조군이며 원본 바이너리 별도 실행 아님. 서비스 계층, 합성 TODO 데이터, 단일 4 CPU CI, 3회 반복·작은 표본; 실제 운영/HTTP/JMeter/EVENT 비교군/4군 chaos 결과로 확장 해석 금지. 기존 실제 MySQL/Redis 통합 20개는 Hybrid 장애/경쟁 검증에 해당한다. 운영 코드/배포 변경 없음.
