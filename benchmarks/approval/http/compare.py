@@ -284,7 +284,7 @@ def jmeter():
                 dump('jmeter',dict(variant=v,kind=kind,n=n,wave=i//n,stamp=x['timeStamp'],ms=x['elapsed'],code=x['responseCode']))
     td,ev,al=delta(before)
     dump('jmeter_rows',dict(variant=v,todos=td,events=ev,alarms=al,success=sum(x['responseCode'] in ('200','201') for x in data)))
-    if v in 'CD' and not ((td,ev,al)==(750,750,750) and all(x['responseCode']=='201' for x in data)): errors.append((v,'jmeter'))
+    if not ((td,ev,al)==(750,750,750) and all(x['responseCode']==('201' if v in 'CD' else '200') for x in data)): errors.append((v,'jmeter'))
 
 errors=[]
 def diagnose(v):
@@ -295,6 +295,10 @@ def diagnose(v):
         if 'Exception' in line or 'ERROR' in line or 'Caused by' in line:
             for key in re.findall(r'\b[\w.]+(?:Exception|Error)\b',line): counts[key]+=1
     print('Exception types',v,counts.most_common(12))
+    for i,line in enumerate(lines):
+        if 'NoSuchElementException' in line:
+            print('Cold stack',v,[x.strip().split('(')[0][:140] for x in lines[i+1:i+36] if x.strip().startswith('at ')][:15])
+            break
     for line in lines:
         if 'Caused by:' in line or 'Servlet.service()' in line:
             msg=re.sub(r'[A-Za-z0-9_-]{16,}|[0-9a-f-]{32,}|\S+@\S+','[redacted]',line)
@@ -303,12 +307,17 @@ def diagnose(v):
 
 serial=0
 with cf.ThreadPoolExecutor(max_workers=100) as pool:
-    for v in 'DCBA':
+    for v in 'ABCD':
         start(v)
         try:
             people=[identity(i) for i in range(10)]
+            # Isolate servlet initialization. Keep failures visible even during warm-up.
             for kind in ['TODO','EVENT']:
-                for _ in range(5): warm=wave(kind,10,'distinct',0)
+                for index,n in enumerate([1,10,10,10,10,10]):
+                    warm=wave(kind,n,'distinct',0)
+                    dump('warmup',dict(index=index,**warm))
+                    if warm['ok']!=n or warm['extra']!=0 or warm['event']!=warm['alarm']:
+                        errors.append((v,kind,'warm',index))
                 print('warm',warm)
             diagnose(v)
             jmeter()

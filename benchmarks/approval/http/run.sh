@@ -4,6 +4,8 @@ umask 077
 export LAB=$(mktemp -d)
 export OUT="$PWD/build/approval-http"
 mkdir -p "$OUT"
+# Truncate only our outputs on repeated local runs.
+for f in warmup jmeter jmeter_rows requests waves faults; do rm -f "$OUT/$f.csv"; done
 d=benchmarks/approval/http
 export MYSQL_ROOT_PASSWORD=$(openssl rand -hex 20)
 export SPRING_JWT_SECRET=$(openssl rand -hex 24)
