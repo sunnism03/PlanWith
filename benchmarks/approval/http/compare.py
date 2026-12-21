@@ -8,7 +8,7 @@ import jwt, pymysql, redis, requests
 
 lab, out = Path(os.environ["LAB"]), Path(os.environ["OUT"])
 db = pymysql.connect(host="127.0.0.1", user="root", password=os.environ["MYSQL_ROOT_PASSWORD"],
-                     port=int(os.environ["SQL_PORT"]), autocommit=True)
+                     port=int(os.environ["SQL_PORT"]), binary_prefix=True, autocommit=True)
 cache = redis.Redis(host="127.0.0.1", port=int(os.environ["REDIS_PORT"]))
 def query(s, args=None):
     with db.cursor() as c:
@@ -131,10 +131,11 @@ def wave(kind,n,mode,rep):
     original = call(tokens[0]) if mode=='replay' else None
     if original: before=counts()
     start_counts = counters()
-    gate=threading.Barrier(n+1)
+    clock=[]
+    gate=threading.Barrier(n+1,action=lambda:clock.append(time.monotonic()))
     futures=[pool.submit(call,tokens[i%len(tokens)],gate) for i in range(n)]
     gate.wait(timeout=30)
-    begin=time.monotonic()
+    begin=clock[0]
     results=[x.result() for x in futures]
     wall=(time.monotonic()-begin)*1000
     diff=counters()-start_counts
@@ -156,7 +157,7 @@ def wave(kind,n,mode,rep):
             dump('requests',dict(variant=v,kind=kind,mode=mode,n=n,rep=rep,worker=i,first=x[0],last=x[1],attempts=x[2],ms=round(x[3],3)))
     if v in 'CD' and (ok!=n or not match or td+ev!=expected or al!=ev):
         print('ERROR correctness',row,Counter(x[1] for x in results))
-        raise AssertionError('completion, count or replay ID mismatch')
+        errors.append((v,kind,mode,n,rep))
     return row
 
 def fault(kind,case):
@@ -283,17 +284,33 @@ def jmeter():
                 dump('jmeter',dict(variant=v,kind=kind,n=n,wave=i//n,stamp=x['timeStamp'],ms=x['elapsed'],code=x['responseCode']))
     td,ev,al=delta(before)
     dump('jmeter_rows',dict(variant=v,todos=td,events=ev,alarms=al,success=sum(x['responseCode'] in ('200','201') for x in data)))
-    if v in 'CD': assert (td,ev,al)==(750,750,750) and all(x['responseCode']=='201' for x in data)
+    if v in 'CD' and not ((td,ev,al)==(750,750,750) and all(x['responseCode']=='201' for x in data)): errors.append((v,'jmeter'))
+
+errors=[]
+def diagnose(v):
+    import re
+    lines=(lab/(v+'.log')).read_text().splitlines()
+    counts=Counter()
+    for line in lines:
+        if 'Exception' in line or 'ERROR' in line or 'Caused by' in line:
+            for key in re.findall(r'\b[\w.]+(?:Exception|Error)\b',line): counts[key]+=1
+    print('Exception types',v,counts.most_common(12))
+    for line in lines:
+        if 'Caused by:' in line or 'Servlet.service()' in line:
+            msg=re.sub(r'[A-Za-z0-9_-]{16,}|[0-9a-f-]{32,}|\S+@\S+','[redacted]',line)
+            print('First exception',v,msg[:450])
+            break
 
 serial=0
 with cf.ThreadPoolExecutor(max_workers=100) as pool:
-    for v in 'ADCB':
+    for v in 'DCBA':
         start(v)
         try:
             people=[identity(i) for i in range(10)]
             for kind in ['TODO','EVENT']:
                 for _ in range(5): warm=wave(kind,10,'distinct',0)
                 print('warm',warm)
+            diagnose(v)
             jmeter()
             for rep in range(1,6):
                 for kind in ['TODO','EVENT']:
@@ -305,5 +322,8 @@ with cf.ThreadPoolExecutor(max_workers=100) as pool:
                     fault(kind,case)
             print('RESULT completed',v)
         finally:
+            diagnose(v)
             proc.terminate()
             proc.wait(timeout=30)
+
+assert not errors, errors[:10]
