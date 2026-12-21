@@ -1,0 +1,9 @@
+openjdk version "17.0.21.1" 2026-11-17
+OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)
+OpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)
+Linux x86_64
+4
+6f22ae3da3803b3ab4348d7529713ea15645f55b6a6f701fa98cb1ac21dcdcc3  A.jar
+f09d3f7dfc302bb53076f54a9228cf2db220447f1b1753cc8927900737cec2d3  B.jar
+df303cb3d7af132194a52e509230a453f15fc34f0bc762afbb51d2660a8e1ce5  C.jar
+9dbfb69c9db649902f2e4d7816d394aa8cf438a1df35ece75516225b782df359  D.jar
