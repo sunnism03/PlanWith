@@ -12,6 +12,8 @@ jobs:
   benchmark:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      JAVA_TOOL_OPTIONS: '-Dapi.version=1.44'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -23,6 +25,7 @@ jobs:
           java -version
           docker version
           chmod +x gradlew
+          printf 'api.version=1.44\n' > "$HOME/.docker-java.properties"
       - name: Approval regression tests
         run: ./gradlew test --tests '*ApprovalIntegrationTest' --tests '*ApprovalOrchestratorTest' --tests '*ApprovalHttpTest' --tests '*ApprovalLedgerRepositoryTest'
       - name: Preserve regression reports
@@ -38,6 +41,10 @@ jobs:
         env:
           APPROVAL_BENCHMARK: "1"
         run: ./gradlew test --tests '*ApprovalBenchmarkTest' --rerun-tasks
+      - name: Print benchmark summary
+        if: always()
+        run: |
+          if [ -f build/approval-benchmark/summary.csv ]; then cat build/approval-benchmark/summary.csv; fi
       - name: Preserve benchmark reports
         if: always()
         uses: actions/upload-artifact@v4
